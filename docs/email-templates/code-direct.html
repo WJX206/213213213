@@ -1,0 +1,124 @@
+<!--
+  模板 ①：白名单直发验证码（code-direct）
+  触发：POST /api/send-code，邮箱域名命中 EMAIL_DOMAIN_WHITELIST（laneoj.xyz）
+  主题建议：【阡陌 OJ】邮箱验证码 {{CODE}}
+  变量：{{LOGO_URL}} {{SITE_URL}} {{EMAIL}} {{CODE}} {{EXPIRE_MINUTES}} {{YEAR}}
+-->
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>【阡陌 OJ】邮箱验证码 {{CODE}}</title>
+<style>
+  @media only screen and (max-width: 600px) {
+    .email-card { padding: 28px 22px 26px 22px !important; border-radius: 14px !important; }
+    .email-h1 { font-size: 21px !important; }
+    .code-value { font-size: 26px !important; letter-spacing: 6px !important; padding-left: 6px !important; }
+    .brand-site { display: none !important; }
+    .code-pad { padding: 18px 8px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background-color:#f5f4ee;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
+
+  <!-- 预头：收件箱列表摘要 -->
+  <div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;color:#f5f4ee;">
+    你的阡陌 OJ 邮箱验证码是 {{CODE}}，{{EXPIRE_MINUTES}} 分钟内有效。
+  </div>
+
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f5f4ee" style="background-color:#f5f4ee;width:100%;">
+    <tr>
+      <td align="center" style="padding:32px 12px;">
+
+        <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;">
+
+          <!-- 品牌栏 -->
+          <tr>
+            <td style="padding:0 8px 18px 8px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td width="40" valign="middle" style="width:40px;">
+                    <img src="{{LOGO_URL}}" width="36" height="36" alt="阡陌" style="display:block;width:36px;height:36px;border:0;outline:none;text-decoration:none;">
+                  </td>
+                  <td valign="middle" style="padding-left:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif;font-size:18px;font-weight:700;color:#1c2420;letter-spacing:.5px;">
+                    阡陌 <span style="font-weight:500;color:#5a635d;font-size:13px;">Lane OJ</span>
+                  </td>
+                  <td class="brand-site" align="right" valign="middle" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif;font-size:12px;color:#8a938c;white-space:nowrap;">
+                    laneoj.xyz
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- 主卡片 -->
+          <tr>
+            <td class="email-card" bgcolor="#ffffff" style="background-color:#ffffff;border:1px solid #e6e4dc;border-radius:16px;padding:40px 40px 34px 40px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif;">
+
+              <!-- 徽标 -->
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td bgcolor="#e8f4ee" style="background-color:#e8f4ee;border-radius:999px;padding:4px 11px;font-size:12px;line-height:1.5;font-weight:600;color:#186a4d;letter-spacing:.4px;">
+                    邮箱验证
+                  </td>
+                </tr>
+              </table>
+
+              <h1 class="email-h1" style="margin:16px 0 12px 0;font-size:24px;line-height:1.4;font-weight:700;color:#1c2420;">
+                请查收你的邮箱验证码
+              </h1>
+
+              <p style="margin:0 0 24px 0;font-size:14px;line-height:1.8;color:#3a423d;">
+                你好，你正在验证邮箱 <strong style="color:#1c2420;">{{EMAIL}}</strong>。请在阡陌 OJ 的验证页面中输入以下 8 位验证码：
+              </p>
+
+              <!-- 验证码框 -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td class="code-pad" align="center" bgcolor="#e8f4ee" style="background-color:#e8f4ee;border:1px solid #cfe6da;border-radius:12px;padding:22px 12px;">
+                    <div class="code-value" style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:32px;line-height:1.2;font-weight:700;letter-spacing:10px;padding-left:10px;color:#135a41;mso-line-height-rule:exactly;">
+                      {{CODE}}
+                    </div>
+                    <div style="margin-top:12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',Arial,sans-serif;font-size:12px;line-height:1.6;color:#5a635d;">
+                      {{EXPIRE_MINUTES}} 分钟内有效 &nbsp;·&nbsp; 仅可使用一次
+                    </div>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- 提示框 -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:24px;">
+                <tr>
+                  <td bgcolor="#f6f5f0" style="background-color:#f6f5f0;border-radius:10px;padding:14px 16px;font-size:13px;line-height:1.75;color:#5a635d;">
+                    <strong style="color:#3a423d;">没有发起此操作？</strong><br>
+                    如果不是你本人操作，忽略本邮件即可，你的账号不会受到任何影响。请勿将验证码转发或告诉他人。
+                  </td>
+                </tr>
+              </table>
+
+            </td>
+          </tr>
+
+          <!-- 页脚 -->
+          <tr>
+            <td align="center" style="padding:20px 16px 0 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif;font-size:12px;line-height:1.9;color:#8a938c;">
+              <p style="margin:0 0 2px 0;">阡陌 OJ · 在线评测系统</p>
+              <p style="margin:0 0 8px 0;">
+                <a href="{{SITE_URL}}" style="color:#1f7a5a;text-decoration:none;">laneoj.xyz</a>
+              </p>
+              <p style="margin:0;">此邮件由系统自动发送，请勿直接回复。&nbsp;© {{YEAR}} Lane OJ</p>
+            </td>
+          </tr>
+
+        </table>
+
+      </td>
+    </tr>
+  </table>
+
+</body>
+</html>

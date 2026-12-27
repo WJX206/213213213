@@ -1,0 +1,17 @@
+{
+  "name": "lane-email-verify",
+  "version": "1.0.0",
+  "private": true,
+  "description": "阡陌 OJ 邮箱验证码服务（阡陌Lane 验证码 API）",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test",
+    "sync": "bash scripts/auto-sync.sh",
+    "sync:watch": "bash scripts/auto-sync-watch.sh",
+    "sync:install": "bash scripts/install-auto-sync.sh"
+  }
+}
