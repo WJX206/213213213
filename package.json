@@ -13,5 +13,8 @@
     "sync": "bash scripts/auto-sync.sh",
     "sync:watch": "bash scripts/auto-sync-watch.sh",
     "sync:install": "bash scripts/install-auto-sync.sh"
+  },
+  "dependencies": {
+    "nodemailer": "^11.4.1"
   }
 }

@@ -1,12 +1,50 @@
+import nodemailer from 'nodemailer';
 import { genToken } from './util.js';
 
 export function createMailer(config) {
-  const { driver, apiUrl, apiToken, timeoutMs, from, replyTo } = config.mail;
+  const { driver, apiUrl, apiToken, timeoutMs, from, replyTo, smtp } = config.mail;
+  let transporter = null;
+
+  function getSmtpTransport() {
+    if (!transporter) {
+      transporter = nodemailer.createTransport({
+        host: smtp.host,
+        port: smtp.port,
+        secure: smtp.secure,
+        auth: smtp.user ? { user: smtp.user, pass: smtp.pass } : undefined,
+        tls: { rejectUnauthorized: smtp.rejectUnauthorized },
+        connectionTimeout: timeoutMs,
+        greetingTimeout: timeoutMs,
+        socketTimeout: timeoutMs,
+      });
+    }
+    return transporter;
+  }
 
   async function send({ to, subject, text, html, idempotencyKey, metadata }) {
     if (driver === 'console') {
       console.log(`[mail:console] to=${to} subject=${subject}\n${text}`);
       return { ok: true, messageId: genToken('console-') };
+    }
+
+    if (driver === 'smtp') {
+      if (!smtp.host) {
+        return { ok: false, error: 'SMTP_HOST 未配置' };
+      }
+      try {
+        const info = await getSmtpTransport().sendMail({
+          from,
+          to,
+          replyTo: replyTo || undefined,
+          subject,
+          text,
+          html,
+          headers: idempotencyKey ? { 'X-Idempotency-Key': idempotencyKey } : undefined,
+        });
+        return { ok: true, messageId: info && info.messageId ? info.messageId : null };
+      } catch (err) {
+        return { ok: false, error: String(err && err.message ? err.message : err) };
+      }
     }
 
     if (driver !== 'http') {

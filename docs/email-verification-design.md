@@ -35,7 +35,7 @@
 1. **与 LaneOJ 现有 `MailCode` 完全兼容**，LaneOJ 仅需配置 `mail_code.api`（可选 `key`），不改代码即可接入。
 2. **域名白名单直发**：邮箱后缀为 `laneoj.xyz`（`@laneoj.xyz`）直接发送 8 位验证码邮件。
 3. **非白名单二次确认**：先发送「安全确认」邮件，要求用户**真实回复**邮件中的确认码；服务收到回复并匹配后，自动发送新的 8 位正式验证码供用户填写。
-4. **发信交给本机另一个程序**：服务通过 HTTP 调用用户自己的邮件程序的发信 API，不直接连 SMTP。
+4. **发信由本服务直接通过 SMTP 发出**：内置 nodemailer，配置 `SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS` 即可发信；同时保留 `MAIL_DRIVER=http` 适配器，需要时仍可改回调用本机邮件程序 API。
 5. **统一、克制的邮件样式**：贴合阡陌 OJ「纸感米白 + 青墨绿」的视觉体系（`assets/css/style.css`、`assets/img/brand.svg`）。
 
 **不在本服务职责内**：用户账号、密码、验证状态落库。LaneOJ 自己保存 `users.email_verified / email_verified_at`，本服务只负责验证码生命周期与邮件发送。
@@ -60,22 +60,21 @@
 │  · GET  /health          健康检查              │
 │  · POST /api/reply-hook  收信程序回调（内部）   │
 │  · 定时轮询收信接口（备选，内部）               │
+│  · 发信：SMTP 直发（nodemailer）或 HTTP 适配器  │
+│  · 收信：Webhook 回调 / 定时轮询回复接口        │
 │  · 限流 / 哈希存储 / 一次性消费 / 审计日志      │
 └───────┬──────────────────────────▲──────────┘
-        │ HTTP（127.0.0.1 内网）     │ Webhook 回调 / 轮询结果
+        │ SMTP（465 / 587）          │ 回复 Webhook / 轮询结果
         ▼                           │
-┌─────────────────────────────────────────────┐
-│ 本机邮件程序（用户自有，另一程序）              │
-│  · 发信 API：接收 {to, subject, html, ...}     │
-│  · 收信能力：把用户回复解析后回调/暴露查询 API   │
-│  · 对外 SMTP / 收件邮箱 verify@laneoj.xyz      │
-└──────────────────┬──────────────────────────┘
-                   │
-                   ▼
-              用户邮箱收件箱
+┌──────────────────────────┐  ┌─────────────────────────────┐
+│ SMTP 邮件服务器            │  │ 收信回复来源（可选）           │
+│ 发件人 noreply@laneoj.xyz │  │ 邮箱程序回调 / 查询接口         │
+└────────────┬─────────────┘  └─────────────────────────────┘
+             ▼
+        用户邮箱收件箱
 ```
 
-> **部署位置**：验证码服务与本机邮件程序都部署在你自己的服务器 **laneoj.xyz** 上。验证码服务对外通过该域名的 HTTPS（`https://laneoj.xyz`，或反代到子路径/端口）提供接口；本机邮件程序只监听 `127.0.0.1`，不暴露公网。LaneOJ 的 `config.php` 里 `mail_code.api` 填 `https://laneoj.xyz`。
+> **部署位置**：验证码服务部署在你自己的服务器 **laneoj.xyz** 上，对外通过该域名的 HTTPS（`https://laneoj.xyz`）提供接口，LaneOJ 的 `config.php` 里 `mail_code.api` 填 `https://laneoj.xyz`。发信由服务直接连接 SMTP 服务器完成；非白名单的回复确认仍需通过 Webhook 或轮询接口接入收信来源（如 `verify@laneoj.xyz` 的收信程序）。
 
 ---
 
@@ -118,7 +117,7 @@
 | GET | `/health` | LaneOJ 后台探测 / 监控 | 公开 | 返回 `{"status":"ok"}` |
 | POST | `/api/send-code` | LaneOJ `MailCode::send` | 需 API Key（若启用） | 白名单直发验证码；非白名单先发安全确认邮件 |
 | POST | `/api/verify-code` | LaneOJ `MailCode::verify` | 需 API Key（若启用） | 校验 8 位验证码 |
-| POST | `/api/reply-hook` | 本机邮件程序 | 内部令牌 | 收到用户回复时推送，匹配后自动下发正式验证码 |
+| POST | `/api/reply-hook` | 收信来源（邮箱程序/回调） | 内部令牌 | 收到用户回复时推送，匹配后自动下发正式验证码 |
 | GET | `/api/status` | 调试 / 管理（可选） | 需 API Key | 查询某邮箱的白名单状态、挑战状态、是否有活跃验证码（脱敏，不返回验证码） |
 
 ### 3.3 `POST /api/send-code`
@@ -135,7 +134,7 @@
 2. 限流检查（见 §7）。
 3. 提取域名（最后一个 `@` 之后），与白名单比对 → `direct` 或 `challenge` 分支。
 4. 生成验证码 / 挑战码，写入哈希。
-5. 调用本机邮件程序发信；失败则回滚并返回 `502`。
+5. 调用发信适配器发送邮件（默认 SMTP 直发）；失败则回滚并返回 `502`。
 6. 返回如下响应。
 
 **A. 白名单直发（`direct`）**
@@ -257,7 +256,7 @@ HTTP `400`
 
 #### 方式一：Webhook 回调（推荐）
 
-本机邮件程序收到用户回复后：
+收信来源（邮箱程序/回调网关）收到用户回复后：
 
 ```http
 POST /api/reply-hook HTTP/1.1
@@ -344,11 +343,11 @@ EMAIL_DOMAIN_WHITELIST=laneoj.xyz
 ### 4.2 白名单直发（direct）时序
 
 ```
-用户 / LaneOJ                验证码服务                  本机邮件程序              用户邮箱
+用户 / LaneOJ                验证码服务                   SMTP 邮件服务器            用户邮箱
    │ POST /api/send-code        │                            │                        │
    ├───────────────────────────▶│ 校验邮箱 / 限流 / 白名单命中  │                        │
    │                            │ 生成 8 位码，存 HMAC 哈希    │                        │
-   │                            ├──── POST 发信 API ────────▶│──── SMTP 投递 ────────▶│
+   │                            ├──── SMTP 直发（或 HTTP） ──▶│──── 投递 ─────────────▶│
    │◀── 200 success:true ───────┤                            │                        │
    │    need_confirm:false      │                            │                        │
    │                            │                            │                        │
@@ -361,11 +360,11 @@ EMAIL_DOMAIN_WHITELIST=laneoj.xyz
 ### 4.3 非白名单二次确认（challenge）时序
 
 ```
-用户 / LaneOJ                验证码服务                  本机邮件程序              用户邮箱
+用户 / LaneOJ                验证码服务                 SMTP / 收信来源              用户邮箱
    │ POST /api/send-code        │                            │                        │
    ├───────────────────────────▶│ 白名单未命中                │                        │
    │                            │ 生成 8 位确认码 → 存挑战表   │                        │
-   │                            ├──── 发确认邮件(Reply-To) ──▶│───────────────────────▶│
+   │                            ├──── SMTP 直发(Reply-To) ──▶│───────────────────────▶│
    │◀── 403 need_confirm:true ──┤                            │                        │
    │    message: 请回复确认码     │                            │                        │
    │                            │                            │                        │
@@ -375,7 +374,7 @@ EMAIL_DOMAIN_WHITELIST=laneoj.xyz
    │                            │ 校验发件人 + 确认码匹配      │                        │
    │                            │ 挑战置 confirmed            │                        │
    │                            │ 生成正式验证码 + 立即发信     │                        │
-   │                            ├──── 发验证码邮件 ──────────▶│───────────────────────▶│
+   │                            ├──── SMTP 直发验证码 ──────▶│───────────────────────▶│
    │                            │                            │                        │
    │ 用户在页面填写新验证码       │                            │                        │
    │ POST /api/verify-code      │                            │                        │
@@ -512,37 +511,18 @@ CREATE TABLE meta (
 
 | 方式 | 原理 | 优点 | 缺点 | 结论 |
 | --- | --- | --- | --- | --- |
-| **本机邮件程序 HTTP API** | 服务 `POST` 本机程序的发信接口，由它负责 SMTP 投递 | 符合用户现状；发信逻辑集中；可复用其模板/重试/日志；本服务零 SMTP 依赖 | 多一跳 HTTP；需约定接口 | ✅ **采用** |
-| 直连 SMTP（nodemailer） | 服务内置 SMTP 客户端 | 少一个进程 | 需要维护 SMTP 账号/授权码；连接慢、易被限；与「本机另一程序」重复 | 备选，仅作 adapter 扩展 |
+| **SMTP 直发（nodemailer）** | 服务内置 SMTP 客户端直接投递 | 单进程自包含，不需要额外的发信程序；支持 465 SSL / 587 STARTTLS | 需要维护 SMTP 账号或授权码 | ✅ **当前默认** |
+| 本机邮件程序 HTTP API | 服务 `POST` 本机程序的发信接口，由它负责 SMTP 投递 | 可复用已有邮件程序的模板/重试/日志 | 多一个进程和 HTTP 一跳；需约定接口 | 保留兼容（`MAIL_DRIVER=http`） |
 | 第三方邮件 API（Resend / SendGrid 等） | 公网 HTTPS API | 送达率好 | 境外服务、成本、依赖外部 | 备选 |
-| 开发控制台输出 | 不真发信，输出到终端/页面 | 本地联调快 | 不能上线 | 开发模式开关 |
+| 开发控制台输出 | 不真发信，输出到终端 | 本地联调快 | 不能上线 | 开发模式（`MAIL_DRIVER=console`） |
 
-**选定实现**：`src/mailer.js` 作为唯一发信出口，暴露 `sendMail({ to, subject, html, text, replyTo, idempotencyKey })`。推荐本机邮件程序接口（如与其实际接口不同，只改这一个文件）：
+**实现**：`src/mailer.js` 作为唯一发信出口，支持 `smtp | http | console` 三种驱动：
 
-```http
-POST $MAIL_API_URL
-Authorization: Bearer $MAIL_API_TOKEN
-Content-Type: application/json
-```
-
-```json
-{
-  "from": "阡陌 OJ <noreply@laneoj.xyz>",
-  "to": ["someone@laneoj.xyz"],
-  "reply_to": "verify@laneoj.xyz",
-  "subject": "【阡陌 OJ】邮箱验证码 K7M9PX3R",
-  "text": "纯文本兜底内容（含验证码）",
-  "html": "HTML 邮件内容（见 email-templates）",
-  "idempotency_key": "code-<uuid>",
-  "metadata": { "template": "code-direct" }
-}
-```
-
-- 成功判定：HTTP 2xx（响应体 `message_id` 可取则记录）。
-- 超时：连接 2s / 总 5s（LaneOJ 侧 curl 总超时 15s、连接 8s，留足余量）。
+- **smtp（默认）**：`nodemailer.createTransport({ host, port, secure, auth, tls })`，使用 `MAIL_FROM` / `MAIL_REPLY_TO`；`SMTP_SECURE=true` 对应 465 端口（SSL），`false` 对应 587/25（STARTTLS）。
+- **http（兼容）**：`POST $MAIL_API_URL`，JSON 体包含 `{from, to, reply_to, subject, text, html, idempotency_key, metadata}`，可选 `Authorization: Bearer $MAIL_API_TOKEN`，HTTP 2xx 视为成功。
+- **console（开发）**：输出到终端，不真发信。
 - 重试：验证码邮件**不自动重试**（防止重复投递与「旧码/新码」错乱）；失败回滚状态并返回 `502`，由用户手动再点。
 - 发信身份建议：`From: 阡陌 OJ <noreply@laneoj.xyz>`；`Reply-To: verify@laneoj.xyz`；为 `laneoj.xyz` 配好 SPF / DKIM / DMARC，降低进垃圾箱概率。
-- 开发模式：`MAIL_DRIVER=console` 时把邮件写入日志/临时文件，便于本地测试。
 
 ### 6.2 检测用户回复的方式
 
@@ -583,7 +563,7 @@ Content-Type: application/json
 | 邮箱枚举、信息泄露 | 对外文案统一；`/api/status` 脱敏；不返回验证码、不区分内部错误原因 |
 | 邮件头注入 / 超大请求 | 邮箱长度 ≤ 254、拒绝 CR/LF；请求体上限 32 KB；仅接受 `application/json` |
 | 接口裸露被第三方调用 | 支持 `API_KEY`（`Authorization: Bearer` / `X-API-Key`），与 LaneOJ `mail_code.key` 对应；强烈建议公网部署时开启 |
-| 传输安全 | 服务对外只走 HTTPS（Nginx/Caddy 反代 + 证书）；本机邮件程序只监听 `127.0.0.1` |
+| 传输安全 | 服务对外只走 HTTPS（Nginx/Caddy 反代 + 证书）；SMTP 优先使用 465 SSL / 587 STARTTLS；收信回调仅允许配置令牌与来源 IP |
 | 时钟回拨 / 并发 | 时间用服务端 `Date.now()`；关键更新用 SQLite 事务 + `BEGIN IMMEDIATE`，避免并发重复发码 |
 
 ---
@@ -612,13 +592,20 @@ RATE_LIMIT_IP_PER_HOUR=30
 RATE_LIMIT_IP_PER_DAY=100
 RATE_LIMIT_VERIFY_FAILS_PER_10MIN=5
 
-# ---- 发信（本机邮件程序）----
-MAIL_DRIVER=http                # http | console
+# ---- 发信（默认 SMTP 直发；也支持 http 调用本机邮件程序 API / console 调试）----
+MAIL_DRIVER=smtp                # smtp | http | console
+SMTP_HOST=
+SMTP_PORT=465
+SMTP_SECURE=true                # true=465 SSL，false=587 STARTTLS
+SMTP_USER=noreply@laneoj.xyz
+SMTP_PASS=
+SMTP_TLS_REJECT_UNAUTHORIZED=true
+MAIL_FROM=阡陌 OJ <noreply@laneoj.xyz>
+MAIL_REPLY_TO=verify@laneoj.xyz
+# 仅 MAIL_DRIVER=http 时使用：
 MAIL_API_URL=http://127.0.0.1:8080/api/mail/send
 MAIL_API_TOKEN=
 MAIL_API_TIMEOUT_MS=5000
-MAIL_FROM=阡陌 OJ <noreply@laneoj.xyz>
-MAIL_REPLY_TO=verify@laneoj.xyz
 
 # ---- 收信（检测用户回复）----
 MAIL_REPLY_MODE=both            # webhook | poll | both
@@ -668,14 +655,14 @@ LaneOJ 线上 `config.php`（不进仓库、不被同步覆盖）：
 
 ## 10. 部署与运维
 
-- **运行环境**：Node.js 22 LTS + SQLite（`node:sqlite` 或 `better-sqlite3`），Web 层可用 Express（或原生 `node:http`），无其他重依赖。
+- **运行环境**：Node.js 22 LTS + SQLite（`node:sqlite`），Web 层使用原生 `node:http`，发信依赖 `nodemailer`。
 - **部署位置**：你自己的服务器 `laneoj.xyz`。
-- **部署拓扑**：`Internet → https://laneoj.xyz（Nginx/Caddy HTTPS）→ 验证码服务（本机 3000 端口）→ 本机邮件程序（仅本机回环，不暴露公网）`。
+- **部署拓扑**：`Internet → https://laneoj.xyz（Nginx/Caddy HTTPS）→ 验证码服务（本机 3000 端口）→ SMTP 邮件服务器（465/587）`；非白名单的回复确认再通过 Webhook / 轮询接入收信来源。
 - **进程守护**：systemd unit，崩溃自动重启；SQLite 开启 WAL；数据目录 `0700`。
 - **备份**：每日复制 `data/verify.db`（含 WAL checkpoint）；日志按天轮转，保留 30 天。
 - **监控**：外部探活 `GET /health`；日志告警关注 `mail_logs.status=failed`、`502/500` 比例、回调 401 次数。
-- **发信链路检查**：`laneoj.xyz` 的 SPF、DKIM、DMARC；`verify@laneoj.xyz` 能真实收信且本机邮件程序能看到回复；预热发信域名。
-- **容量**：单机 SQLite 足以支撑小型 OJ（日均几百封）；发信是同步 5s 超时，若未来量级上升再引入队列。
+- **发信链路检查**：`laneoj.xyz` 的 SPF、DKIM、DMARC；`verify@laneoj.xyz` 能真实收信并被收信来源检测到回复；预热发信域名。
+- **容量**：单机 SQLite 足以支撑小型 OJ（日均几百封）；发信同步等待 SMTP 完成，若未来量级上升再引入队列。
 
 ---
 
@@ -701,7 +688,7 @@ LaneOJ 线上 `config.php`（不进仓库、不被同步覆盖）：
 **集成与异常**
 
 - [ ] LaneOJ 后台「检测连通性」正常。
-- [ ] 本机邮件程序停机 → `send-code` 返回 502，状态回滚，恢复后可正常发送。
+- [ ] SMTP 故障 / 发信失败 → `send-code` 返回 502，状态回滚，恢复后可正常发送。
 - [ ] `/api/status` 不泄露验证码；日志无验证码明文。
 - [ ] 启用 `API_KEY` 后无头请求返回 401，带正确头正常。
 

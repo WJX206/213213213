@@ -32,7 +32,16 @@ function toStringValue(value, fallback = '') {
   return value === undefined || value === null ? fallback : String(value).trim();
 }
 
+function toBool(value, fallback = false) {
+  if (value === undefined || value === null || value === '') return fallback;
+  const s = String(value).trim().toLowerCase();
+  if (['1', 'true', 'yes', 'on'].includes(s)) return true;
+  if (['0', 'false', 'no', 'off'].includes(s)) return false;
+  return fallback;
+}
+
 export function loadConfig(env = process.env) {
+  const smtpSecure = toBool(env.SMTP_SECURE, true);
   return {
     nodeEnv: toStringValue(env.NODE_ENV, 'development'),
     port: toInt(env.PORT, 3000, 0),
@@ -57,12 +66,20 @@ export function loadConfig(env = process.env) {
     rateVerifyFailsPer10Min: toInt(env.RATE_LIMIT_VERIFY_FAILS_PER_10MIN, 5, 1),
 
     mail: {
-      driver: toStringValue(env.MAIL_DRIVER, 'http').toLowerCase(),
+      driver: toStringValue(env.MAIL_DRIVER, 'smtp').toLowerCase(),
       apiUrl: toStringValue(env.MAIL_API_URL, ''),
       apiToken: toStringValue(env.MAIL_API_TOKEN, ''),
       timeoutMs: toInt(env.MAIL_API_TIMEOUT_MS, 5000, 100),
       from: toStringValue(env.MAIL_FROM, '阡陌 OJ <noreply@laneoj.xyz>'),
       replyTo: toStringValue(env.MAIL_REPLY_TO, 'verify@laneoj.xyz'),
+      smtp: {
+        host: toStringValue(env.SMTP_HOST, ''),
+        port: toInt(env.SMTP_PORT, smtpSecure ? 465 : 587, 1),
+        secure: smtpSecure,
+        user: toStringValue(env.SMTP_USER, ''),
+        pass: toStringValue(env.SMTP_PASS, ''),
+        rejectUnauthorized: toBool(env.SMTP_TLS_REJECT_UNAUTHORIZED, true),
+      },
     },
 
     reply: {

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import net from 'node:net';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -464,4 +465,121 @@ test('挑战过期后回复不再匹配', async (t) => {
   assert.equal(reply.status, 200);
   assert.equal(reply.body.matched, false);
   assert.equal(ctx.mockMail.sent.length, 1);
+});
+
+async function startMockSmtp() {
+  const messages = [];
+  const server = net.createServer((socket) => {
+    let buffer = '';
+    let inData = false;
+    let current = '';
+    socket.write('220 mock ESMTP\r\n');
+    socket.on('data', (chunk) => {
+      buffer += chunk.toString('utf8');
+      let idx = buffer.indexOf('\r\n');
+      while (idx !== -1) {
+        const line = buffer.slice(0, idx);
+        buffer = buffer.slice(idx + 2);
+        idx = buffer.indexOf('\r\n');
+        if (inData) {
+          if (line === '.') {
+            inData = false;
+            messages.push(current);
+            current = '';
+            socket.write('250 OK queued\r\n');
+          } else {
+            current += `${line}\r\n`;
+          }
+          continue;
+        }
+        const upper = line.toUpperCase();
+        if (upper.startsWith('EHLO') || upper.startsWith('HELO')) {
+          socket.write('250 mock ESMTP\r\n');
+        } else if (upper === 'DATA') {
+          inData = true;
+          current = '';
+          socket.write('354 End data with <CR><LF>.<CR><LF>\r\n');
+        } else if (upper === 'QUIT') {
+          socket.write('221 Bye\r\n');
+          socket.end();
+        } else {
+          socket.write('250 OK\r\n');
+        }
+      }
+    });
+    socket.on('error', () => {});
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    messages,
+    port: server.address().port,
+    close() {
+      return new Promise((resolve) => server.close(resolve));
+    },
+  };
+}
+
+function decodeTransfer(part, body) {
+  if (/Content-Transfer-Encoding:\s*base64/i.test(part)) {
+    return Buffer.from(body.replace(/\s+/g, ''), 'base64').toString('utf8');
+  }
+  return body
+    .replace(/=\r?\n/g, '')
+    .replace(/=([0-9A-Fa-f]{2})/g, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)));
+}
+
+function extractCodeFromRawSmtp(raw) {
+  const parts = raw.split(/\r?\n--[^\r\n]+/);
+  for (const part of parts) {
+    if (!/text\/plain/i.test(part)) continue;
+    const sep = part.indexOf('\r\n\r\n');
+    const body = sep >= 0 ? part.slice(sep + 4) : part;
+    const text = decodeTransfer(part, body);
+    const m = text.match(/\b([A-Z0-9]{8})\b/);
+    if (m) return m[1];
+  }
+  throw new Error('未能从 SMTP 邮件中提取验证码');
+}
+
+test('SMTP 直发模式：通过 SMTP 发送验证码邮件并可完成校验', async (t) => {
+  const smtp = await startMockSmtp();
+  t.after(() => smtp.close());
+
+  const ctx = await setup(t, {
+    MAIL_DRIVER: 'smtp',
+    SMTP_HOST: '127.0.0.1',
+    SMTP_PORT: String(smtp.port),
+    SMTP_SECURE: 'false',
+    SMTP_USER: '',
+    SMTP_PASS: '',
+    SMTP_TLS_REJECT_UNAUTHORIZED: 'false',
+  });
+  const email = 'student@laneoj.xyz';
+
+  const send = await ctx.post('/api/send-code', { email });
+  assert.equal(send.status, 200);
+  assert.equal(send.body.success, true);
+  assert.equal(smtp.messages.length, 1);
+
+  const raw = smtp.messages[0];
+  assert.ok(/To:.*student@laneoj\.xyz/i.test(raw));
+  const code = extractCodeFromRawSmtp(raw);
+
+  const verified = await ctx.post('/api/verify-code', { email, code });
+  assert.equal(verified.status, 200);
+  assert.equal(verified.body.success, true);
+});
+
+test('SMTP 未配置主机时返回 502 并回滚', async (t) => {
+  const ctx = await setup(t, {
+    MAIL_DRIVER: 'smtp',
+    SMTP_HOST: '',
+  });
+  const email = 'student@laneoj.xyz';
+  const send = await ctx.post('/api/send-code', { email });
+  assert.equal(send.status, 502);
+  assert.equal(send.body.success, false);
+
+  const status = await ctx.get(`/api/status?email=${encodeURIComponent(email)}`);
+  assert.equal(status.body.has_active_code, false);
 });
