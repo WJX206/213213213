@@ -9,12 +9,15 @@
   },
   "scripts": {
     "start": "node src/server.js",
+    "gateway": "node src/gateway/server.js",
     "test": "node --test",
     "sync": "bash scripts/auto-sync.sh",
     "sync:watch": "bash scripts/auto-sync-watch.sh",
     "sync:install": "bash scripts/install-auto-sync.sh"
   },
   "dependencies": {
+    "imapflow": "^2.15.3",
+    "mailparser": "^3.15.17",
     "nodemailer": "^11.4.1"
   }
 }

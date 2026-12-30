@@ -782,10 +782,23 @@ LaneOJ 线上 `config.php`（不进仓库、不被同步覆盖）：
 docs/
 ├── email-verification-design.md          # 本文档
 └── email-templates/
-    ├── preview.html                      # 三封邮件样式预览（浏览器直接打开）
+    ├── preview-laneoj.html               # 三封邮件样式预览（浏览器直接打开）
     ├── code-direct.html                  # ① 白名单直发验证码
     ├── confirm-reply.html                # ② 非白名单安全确认（要求回复）
     ├── code-confirmed.html               # ③ 确认后正式验证码
     └── assets/
         └── logo.png                      # 阡陌叶片标志（由 brand.svg 导出 128px PNG）
 ```
+
+---
+
+## 13. 独立发信程序（Mail Gateway）
+
+当验证码服务使用 `MAIL_DRIVER=http` 时，由本仓库的独立发信程序负责 SMTP 投递与回复收集：
+
+- **启动**：`npm run gateway`（入口 `src/gateway/server.js`），默认监听 `127.0.0.1:8080`，只绑回环。
+- **发信**：`POST /api/mail/send` 收到请求立即入队并返回 `202 { ok, message_id }`，后台队列异步 SMTP 投递与重试；`MAIL_API_TOKEN` 非空时校验 `Authorization: Bearer <token>`。
+- **收信（轮询）**：`GET /api/mail/replies?since=<cursor>&limit=50` 返回 `{ items, next_cursor }`，字段与验证码服务轮询契约一致；`MAIL_REPLY_POLL_TOKEN` 非空时校验 Bearer。
+- **收信（Webhook）**：IMAP 轮询 `verify@laneoj.xyz` 收件箱（`IMAP_HOST / IMAP_USER / IMAP_PASS`），新邮件写入本地库后自动 `POST REPLY_HOOK_URL`（默认 `http://127.0.0.1:3100/api/reply-hook`），携带 `X-Webhook-Token`。
+- **配置**：见 `.env.gateway.example`；未设置的令牌与 `SMTP_*` 会自动回退读取 `/opt/lane-email-verify/.env`。
+- **健康检查**：`GET /health` 返回队列计数、SMTP / IMAP 是否已配置。
