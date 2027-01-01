@@ -73,7 +73,7 @@ export function loadGatewayConfig(processEnv = process.env) {
       user: String(env.SMTP_USER || '').trim(),
       pass: String(env.SMTP_PASS || ''),
       rejectUnauthorized: toBool(env.SMTP_TLS_REJECT_UNAUTHORIZED, true),
-      from: String(env.MAIL_FROM || env.SMTP_FROM || '阡陌 OJ <noreply@laneoj.xyz>').trim(),
+      from: String(env.MAIL_FROM || env.SMTP_FROM || '阡陌 OJ <verify@laneoj.xyz>').trim(),
       replyTo: String(env.MAIL_REPLY_TO || '').trim(),
       timeoutMs: toInt(env.SMTP_SEND_TIMEOUT_MS, 15000, 100),
       connectionTimeoutMs: toInt(env.SMTP_CONNECT_TIMEOUT_MS, 10000, 100),

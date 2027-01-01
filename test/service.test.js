@@ -73,7 +73,7 @@ async function setup(t, envOverrides = {}) {
     MAIL_API_URL: mockMail.url,
     MAIL_API_TOKEN: 'mail-token',
     MAIL_API_TIMEOUT_MS: '2000',
-    MAIL_FROM: '阡陌 OJ <noreply@laneoj.xyz>',
+    MAIL_FROM: '阡陌 OJ <verify@laneoj.xyz>',
     MAIL_REPLY_TO: 'verify@laneoj.xyz',
     MAIL_REPLY_MODE: 'webhook',
     REPLY_HOOK_TOKEN: 'hook-secret',

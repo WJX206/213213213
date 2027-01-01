@@ -70,7 +70,7 @@ export function loadConfig(env = process.env) {
       apiUrl: toStringValue(env.MAIL_API_URL, ''),
       apiToken: toStringValue(env.MAIL_API_TOKEN, ''),
       timeoutMs: toInt(env.MAIL_API_TIMEOUT_MS, 5000, 100),
-      from: toStringValue(env.MAIL_FROM, '阡陌 OJ <noreply@laneoj.xyz>'),
+      from: toStringValue(env.MAIL_FROM, '阡陌 OJ <verify@laneoj.xyz>'),
       replyTo: toStringValue(env.MAIL_REPLY_TO, 'verify@laneoj.xyz'),
       smtp: {
         host: toStringValue(env.SMTP_HOST, ''),

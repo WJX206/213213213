@@ -123,7 +123,7 @@ async function setupGateway(t, envOverrides = {}) {
     SMTP_USER: '',
     SMTP_PASS: '',
     SMTP_TLS_REJECT_UNAUTHORIZED: 'false',
-    MAIL_FROM: '阡陌 OJ <noreply@laneoj.xyz>',
+    MAIL_FROM: '阡陌 OJ <verify@laneoj.xyz>',
     MAIL_REPLY_TO: 'verify@laneoj.xyz',
     MAIL_MAX_ATTEMPTS: '2',
     MAIL_RETRY_BASE_MS: '50',
@@ -183,7 +183,7 @@ test('发信接口：入队即返回、后台 SMTP 投递、幂等去重、鉴�
   const ctx = await setupGateway(t);
   const auth = { Authorization: 'Bearer send-token' };
   const payload = {
-    from: '阡陌 OJ <noreply@laneoj.xyz>',
+    from: '阡陌 OJ <verify@laneoj.xyz>',
     to: ['student@laneoj.xyz'],
     reply_to: 'verify@laneoj.xyz',
     subject: '【阡陌 OJ】邮箱验证码 ABCDEFGH',

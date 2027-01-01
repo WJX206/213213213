@@ -68,7 +68,7 @@
         ▼                           │
 ┌──────────────────────────┐  ┌─────────────────────────────┐
 │ SMTP 邮件服务器            │  │ 收信回复来源（可选）           │
-│ 发件人 noreply@laneoj.xyz │  │ 邮箱程序回调 / 查询接口         │
+│ 发件人 verify@laneoj.xyz │  │ 邮箱程序回调 / 查询接口         │
 └────────────┬─────────────┘  └─────────────────────────────┘
              ▼
         用户邮箱收件箱
@@ -522,7 +522,7 @@ CREATE TABLE meta (
 - **http（兼容）**：`POST $MAIL_API_URL`，JSON 体包含 `{from, to, reply_to, subject, text, html, idempotency_key, metadata}`，可选 `Authorization: Bearer $MAIL_API_TOKEN`，HTTP 2xx 视为成功。
 - **console（开发）**：输出到终端，不真发信。
 - 重试：验证码邮件**不自动重试**（防止重复投递与「旧码/新码」错乱）；失败回滚状态并返回 `502`，由用户手动再点。
-- 发信身份建议：`From: 阡陌 OJ <noreply@laneoj.xyz>`；`Reply-To: verify@laneoj.xyz`；为 `laneoj.xyz` 配好 SPF / DKIM / DMARC，降低进垃圾箱概率。
+- 发信身份建议：`From: 阡陌 OJ <verify@laneoj.xyz>`；`Reply-To: verify@laneoj.xyz`；为 `laneoj.xyz` 配好 SPF / DKIM / DMARC，降低进垃圾箱概率。
 
 ### 6.2 检测用户回复的方式
 
@@ -597,10 +597,10 @@ MAIL_DRIVER=smtp                # smtp | http | console
 SMTP_HOST=
 SMTP_PORT=465
 SMTP_SECURE=true                # true=465 SSL，false=587 STARTTLS
-SMTP_USER=noreply@laneoj.xyz
+SMTP_USER=verify@laneoj.xyz
 SMTP_PASS=
 SMTP_TLS_REJECT_UNAUTHORIZED=true
-MAIL_FROM=阡陌 OJ <noreply@laneoj.xyz>
+MAIL_FROM=阡陌 OJ <verify@laneoj.xyz>
 MAIL_REPLY_TO=verify@laneoj.xyz
 # 仅 MAIL_DRIVER=http 时使用：
 MAIL_API_URL=http://127.0.0.1:8080/api/mail/send
