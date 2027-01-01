@@ -1,0 +1,32 @@
+services:
+  mailserver:
+    image: ghcr.io/docker-mailserver/docker-mailserver:latest
+    container_name: mailserver
+    hostname: mail.laneoj.xyz
+    domainname: laneoj.xyz
+    env_file:
+      - mailserver.env
+    ports:
+      # 公网收信 / 退信（必须对公网开放，且云厂商安全组放行 25）
+      - "25:25"
+      # 以下端口只绑定本机回环，供验证码服务 / mail gateway 使用
+      - "127.0.0.1:587:587"   # SMTP Submission（STARTTLS）
+      - "127.0.0.1:465:465"   # SMTPS（可选）
+      - "127.0.0.1:993:993"   # IMAPS（收信回复）
+      - "127.0.0.1:143:143"   # IMAP STARTTLS（可选）
+    volumes:
+      - ./data/mail-data:/var/mail
+      - ./data/mail-state:/var/mail-state
+      - ./data/mail-logs:/var/log/mail
+      - ./data/config:/tmp/docker-mailserver
+      - ./certs:/etc/ssl/mail:ro
+      - /etc/localtime:/etc/localtime:ro
+    restart: always
+    stop_grace_period: 1m
+    cap_add:
+      - NET_ADMIN
+    healthcheck:
+      test: ["CMD-SHELL", "ss -lntu | grep -E ':25\\b' >/dev/null"]
+      interval: 30s
+      timeout: 10s
+      retries: 3

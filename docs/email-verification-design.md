@@ -657,7 +657,7 @@ LaneOJ 线上 `config.php`（不进仓库、不被同步覆盖）：
 
 - **运行环境**：Node.js 22 LTS + SQLite（`node:sqlite`），Web 层使用原生 `node:http`，发信依赖 `nodemailer`。
 - **部署位置**：你自己的服务器 `laneoj.xyz`。
-- **部署拓扑**：`Internet → https://laneoj.xyz（Nginx/Caddy HTTPS）→ 验证码服务（本机 3000 端口）→ SMTP 邮件服务器（465/587）`；非白名单的回复确认再通过 Webhook / 轮询接入收信来源。
+- **部署拓扑**：`Internet → https://laneoj.xyz（Nginx/Caddy HTTPS）→ 验证码服务（本机 3100 端口）→ 本机发信程序 Mail Gateway（127.0.0.1:8080）→ 本机自建 docker-mailserver（SMTP 587 发信 / IMAP 993 收信 / 公网 25 收信）`；非白名单的回复确认由 Mail Gateway 经 Webhook / 轮询回传。
 - **进程守护**：systemd unit，崩溃自动重启；SQLite 开启 WAL；数据目录 `0700`。
 - **备份**：每日复制 `data/verify.db`（含 WAL checkpoint）；日志按天轮转，保留 30 天。
 - **监控**：外部探活 `GET /health`；日志告警关注 `mail_logs.status=failed`、`502/500` 比例、回调 401 次数。
@@ -802,3 +802,61 @@ docs/
 - **收信（Webhook）**：IMAP 轮询 `verify@laneoj.xyz` 收件箱（`IMAP_HOST / IMAP_USER / IMAP_PASS`），新邮件写入本地库后自动 `POST REPLY_HOOK_URL`（默认 `http://127.0.0.1:3100/api/reply-hook`），携带 `X-Webhook-Token`。
 - **配置**：见 `.env.gateway.example`；未设置的令牌与 `SMTP_*` 会自动回退读取 `/opt/lane-email-verify/.env`。
 - **健康检查**：`GET /health` 返回队列计数、SMTP / IMAP 是否已配置。
+
+---
+
+## 14. 自建邮件服务器（Docker Compose）
+
+使用 [docker-mailserver](https://github.com/docker-mailserver/docker-mailserver)（Postfix + Dovecot + OpenDKIM）在 `laneoj.xyz` 服务器上自建邮件系统，配置在 `deploy/mailserver/`：
+
+| 文件 | 说明 |
+| --- | --- |
+| `docker-compose.yml` | 邮件服务器容器；公网仅暴露 25，587/465/993/143 只绑 `127.0.0.1` |
+| `mailserver.env.example` | docker-mailserver 配置（域名 `laneoj.xyz`、主机名 `mail.laneoj.xyz`、手动证书） |
+| `setup.sh` | 一键初始化：生成自签证书、启动容器、创建 `verify@laneoj.xyz`、生成 DKIM、打印 DNS 记录和 Gateway 配置 |
+
+### 14.1 前置条件
+
+- 服务器有固定公网 IP，且云厂商安全组放行 **入站 25**、允许 **出站 25**（多数云默认封 25，需要在控制台申请解封）。
+- DNS 可修改：`A mail.laneoj.xyz`、`MX laneoj.xyz -> mail.laneoj.xyz`、SPF、DMARC、DKIM；并在服务器商控制台设置 IP 反向解析 PTR 为 `mail.laneoj.xyz`。
+- 安装 Docker Engine 与 Compose 插件。
+
+### 14.2 初始化
+
+```bash
+cd /opt/lane-email-verify/deploy/mailserver
+./setup.sh
+```
+
+脚本会自动：
+1. 生成自签证书（`certs/fullchain.pem`），后续可替换为 Let's Encrypt 证书；
+2. 启动 `mailserver` 容器；
+3. 创建邮箱账号 `verify@laneoj.xyz` 并随机生成密码（保存到 `.mail-account.env`）；
+4. 生成 DKIM 密钥（`data/config/.../mail.txt`）；
+5. 打印需要配置的 DNS 记录、PTR 以及 Gateway 的 `.env.gateway` 配置片段。
+
+### 14.3 让验证码服务走本机发信程序
+
+验证码服务的 `.env` 保持 `MAIL_DRIVER=http`、`MAIL_API_URL=http://127.0.0.1:8080/api/mail/send`、`MAIL_REPLY_POLL_URL=http://127.0.0.1:8080/api/mail/replies`。发信程序的 `.env.gateway` 按 `setup.sh` 输出填写（默认即指向本机 `127.0.0.1:587` 发信、`127.0.0.1:993` 收信）：
+
+```env
+SMTP_HOST=127.0.0.1
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=verify@laneoj.xyz
+SMTP_PASS=<setup.sh 生成的密码>
+SMTP_TLS_REJECT_UNAUTHORIZED=false
+IMAP_HOST=127.0.0.1
+IMAP_PORT=993
+IMAP_SECURE=true
+IMAP_USER=verify@laneoj.xyz
+IMAP_PASS=<setup.sh 生成的密码>
+IMAP_TLS_REJECT_UNAUTHORIZED=false
+```
+
+### 14.4 上线检查
+
+- `docker compose ps` 容器 healthy；`ss -lnt` 可见 `0.0.0.0:25` 与 `127.0.0.1:587/993`。
+- 外网可 `telnet mail.laneoj.xyz 25`；`dig MX laneoj.xyz`、`dig TXT _dmarc.laneoj.xyz`、`dig TXT mail._domainkey.laneoj.xyz` 生效。
+- 用 `openssl s_client -connect 127.0.0.1:587 -starttls smtp` 检查证书；换正式证书后把 `SMTP_TLS_REJECT_UNAUTHORIZED` / `IMAP_TLS_REJECT_UNAUTHORIZED` 改为 `true`。
+- 从外部邮箱向 `verify@laneoj.xyz` 发信，确认 IMAP 能收到；再走一遍白名单直发 + 非白名单回复确认全流程。
